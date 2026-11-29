@@ -41,16 +41,34 @@ function parseWindows(text) {
   return out
 }
 
-// lines "name<TAB>pane-list-json" -> {name: count}; herdr's sidebar explorer pane is not a real pane
+var STATES = ["idle", "working", "blocked", "done", "unknown"]
+
+function clip(v, n) { return String(v === undefined || v === null ? "" : v).slice(0, n) }
+
+// herdr's sidebar file explorer shows up as a pane but isn't one
+function isSidebar(p) {
+  var sidebarToken = Object.keys(p.tokens || {}).some(function(k) { return k.indexOf("herdr-sidebar") === 0 })
+  return sidebarToken || (!p.agent && p.label === "Explorer")
+}
+
+// lines "name<TAB>pane-list-json" -> {name: {count, agents: [{agent, status, title}]}}
 function parsePanes(text) {
   var out = Object.create(null)
   String(text).split("\n").forEach(function(line) {
     var i = line.indexOf("\t")
     if (i < 1 || !validName(line.slice(0, i))) return
     try {
-      out[line.slice(0, i)] = JSON.parse(line.slice(i + 1)).result.panes.filter(function(p) {
-        return !Object.keys(p.tokens || {}).some(function(k) { return k.indexOf("herdr-sidebar") === 0 })
-      }).length
+      var panes = JSON.parse(line.slice(i + 1)).result.panes.filter(function(p) { return !isSidebar(p) })
+      out[line.slice(0, i)] = {
+        count: panes.length,
+        agents: panes.filter(function(p) { return !!p.agent }).slice(0, 32).map(function(p) {
+          return {
+            agent: clip(p.agent, 32),
+            status: STATES.indexOf(p.agent_status) >= 0 ? p.agent_status : "unknown",
+            title: clip(p.terminal_title_stripped, 120)
+          }
+        })
+      }
     } catch (e) {}
   })
   return out
@@ -59,6 +77,8 @@ function parsePanes(text) {
 function merge(sessions, wins, panes) {
   return sessions.map(function(s) {
     var has = function(o) { return !!o && Object.prototype.hasOwnProperty.call(o, s.name) }
-    return { name: s.name, running: s.running, win: has(wins) ? wins[s.name] : "", panes: has(panes) ? panes[s.name] : 0 }
+    var p = has(panes) ? panes[s.name] : null
+    return { name: s.name, running: s.running, win: has(wins) ? wins[s.name] : "",
+             panes: p ? p.count : 0, agents: p ? p.agents : [] }
   })
 }

@@ -16,6 +16,8 @@ Click the bar icon to see every herdr session and control it:
 | + | Create a new session: type a name, press Enter |
 
 Running sessions show four small squares, one filled per open pane (`+N` past four).
+Click a running session's name to expand its agents: agent name, terminal title and state
+(`working` and `blocked` are highlighted; `idle`, `done`, `unknown` are dimmed).
 The bar icon shows how many sessions are running. The list refreshes every 2 seconds.
 
 ## Requirements
@@ -48,7 +50,7 @@ o.bind("SUPER + SHIFT + H", "Herdr sessions", { panel = "radodslav.herdr" })
 ## How it works
 
 - Sessions: `herdr session list --json`
-- Panes: `herdr --session <name> pane list` for running sessions (the herdr sidebar explorer is not counted)
+- Panes and agents: `herdr --session <name> pane list` for running sessions, only while the panel is open (the herdr sidebar explorer is not counted)
 - Windows: terminals opened from the panel get the window class `herdr.<name>`, so the panel can find them again with `hyprctl clients`. Terminals you open yourself are not tracked.
 
 ## Security

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -15,6 +16,7 @@ Panel {
   property var wins: ({})
   property var panes: ({})    // session name -> pane count
   property string armed: ""   // session whose Stop awaits confirm
+  property string selected: "" // session whose agent list is expanded
 
   readonly property int runningCount: sessions.filter(function(s) { return s.running }).length
 
@@ -175,10 +177,25 @@ Panel {
         Repeater {
           model: root.sessions
 
-          Item {
+          Column {
             required property var modelData
             width: column.width
+            spacing: Style.space(4)
+
+          Item {
+            width: parent.width
             implicitHeight: Math.max(info.implicitHeight, actions.implicitHeight)
+
+            // click the name area to show/hide this session's agents
+            MouseArea {
+              anchors.left: parent.left
+              anchors.right: actions.left
+              anchors.top: parent.top
+              anchors.bottom: parent.bottom
+              enabled: modelData.running
+              cursorShape: modelData.running ? Qt.PointingHandCursor : Qt.ArrowCursor
+              onClicked: root.selected = root.selected === modelData.name ? "" : modelData.name
+            }
 
             Text {
               id: dot
@@ -273,6 +290,83 @@ Panel {
                 onClicked: root.stop(modelData)
               }
             }
+          }
+
+          // agents in the selected session
+          Rectangle {
+            visible: root.selected === modelData.name && modelData.running
+            width: parent.width
+            implicitHeight: agentCol.implicitHeight + Style.space(12)
+            radius: Style.space(4)
+            color: Qt.rgba(root.bar.foreground.r, root.bar.foreground.g, root.bar.foreground.b, 0.06)
+
+            Column {
+              id: agentCol
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.space(10)
+              anchors.rightMargin: Style.space(10)
+              spacing: Style.space(4)
+
+              Text {
+                visible: modelData.agents.length === 0
+                textFormat: Text.PlainText
+                text: "No agents"
+                color: root.bar.foreground
+                opacity: 0.5
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+
+              Repeater {
+                model: modelData.agents
+
+                Item {
+                  required property var modelData
+                  width: agentCol.width
+                  implicitHeight: agentName.implicitHeight
+
+                  Text {
+                    id: agentName
+                    anchors.left: parent.left
+                    width: Style.space(70)
+                    textFormat: Text.PlainText
+                    text: modelData.agent
+                    color: root.bar.foreground
+                    font.family: root.bar.fontFamily
+                    font.pixelSize: Style.font.caption
+                    font.bold: true
+                    elide: Text.ElideRight
+                  }
+                  Text {
+                    anchors.left: agentName.right
+                    anchors.right: agentState.left
+                    anchors.rightMargin: Style.space(6)
+                    textFormat: Text.PlainText
+                    text: modelData.title
+                    color: root.bar.foreground
+                    opacity: 0.5
+                    font.family: root.bar.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
+                  Text {
+                    id: agentState
+                    anchors.right: parent.right
+                    textFormat: Text.PlainText
+                    text: modelData.status
+                    color: modelData.status === "working" ? Commons.Color.accent
+                         : modelData.status === "blocked" ? Commons.Color.urgent : root.bar.foreground
+                    opacity: modelData.status === "working" || modelData.status === "blocked" ? 1 : 0.5
+                    font.family: root.bar.fontFamily
+                    font.pixelSize: Style.font.caption
+                    font.bold: modelData.status === "working" || modelData.status === "blocked"
+                  }
+                }
+              }
+            }
+          }
           }
         }
       }
