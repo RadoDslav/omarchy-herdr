@@ -50,7 +50,15 @@ o.bind("SUPER + SHIFT + H", "Herdr sessions", { panel = "radodslav.herdr" })
 - Sessions: `herdr session list --json`
 - Panes: `herdr --session <name> pane list` for running sessions (the herdr sidebar explorer is not counted)
 - Windows: terminals opened from the panel get the window class `herdr.<name>`, so the panel can find them again with `hyprctl clients`. Terminals you open yourself are not tracked.
-- Session names are passed as arguments, never through a shell, and anything outside `[A-Za-z0-9_-]` is ignored.
+
+## Security
+
+- Every command runs as an argument list, never through a shell string; session names are only ever passed as arguments.
+- Session names must match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`; anything else from herdr is ignored, and a name can't start with `-`, so it can't be read as a flag.
+- Window addresses must look like `0x<hex>` before they reach `hyprctl dispatch`.
+- All displayed text is plain text, never rich text.
+- Stop needs two clicks; it kills every agent in the session. Close only closes the window.
+- No network access, no files written. It runs `herdr session list`, `herdr pane list` (only while the panel is open), and `hyprctl clients` every 2 seconds.
 
 ## Development
 

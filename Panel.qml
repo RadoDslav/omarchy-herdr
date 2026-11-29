@@ -44,6 +44,7 @@ Panel {
   function closeWin(a) { hypr('hl.dsp.window.close({ window = "address:' + a + '" })') }
 
   function openTerm(n) {
+    if (!Model.validName(n)) return
     // own process + class herdr.<name> so the window can be found to focus/close later
     Quickshell.execDetached(Model.termCmd(root.setting("terminal", "ghostty"), n))
     root.close()
@@ -59,6 +60,7 @@ Panel {
     Quickshell.execDetached(["herdr", "session", "stop", s.name])
   }
 
+  // panes are only shown in the panel, so only poll them while it is open
   onOpenedChanged: if (opened) refresh()
 
   Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
@@ -67,7 +69,7 @@ Panel {
   Process {
     id: listProc
     command: ["herdr", "session", "list", "--json"]
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.rawSessions = Model.parseSessions(text); root.rebuild(); root.refreshPanes() } }
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.rawSessions = Model.parseSessions(text); root.rebuild(); if (root.opened) root.refreshPanes() } }
   }
 
   Process {
@@ -149,7 +151,7 @@ Panel {
           placeholderText: "new session name, Enter to open"
           foreground: root.bar.foreground
           font.family: root.bar.fontFamily
-          validator: RegularExpressionValidator { regularExpression: /[A-Za-z0-9_-]{0,40}/ }
+          validator: RegularExpressionValidator { regularExpression: /([A-Za-z0-9][A-Za-z0-9_-]{0,63})?/ }
           onAccepted: {
             if (text === "") return
             var n = text
