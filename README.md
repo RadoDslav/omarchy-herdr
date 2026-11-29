@@ -2,6 +2,8 @@
 
 A small [herdr](https://herdr.dev) session dashboard in the Omarchy bar.
 
+![Herdr sessions panel](preview.png)
+
 Click the bar icon to see every herdr session and control it:
 
 | Icon | Action |
