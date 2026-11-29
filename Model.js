@@ -6,14 +6,52 @@ var NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
 function validName(name) { return typeof name === "string" && NAME_RE.test(name) }
 
+// Saved SSH machines (herdr machine add) appear as rows keyed "@<profile id>"
+var MACHINE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/
+// ssh target: host, user@host, host:port or ssh://user@host:port; never starts with "-" (would be an ssh option)
+var TARGET_RE = /^[A-Za-z0-9_\[][A-Za-z0-9@._:\/\[\]%+~-]{0,199}$/
+
+function isMachineKey(key) { return typeof key === "string" && key.charAt(0) === "@" && MACHINE_ID_RE.test(key.slice(1)) }
+// a row key: local session name or "@<machine id>"
+function validKey(key) { return validName(key) || isMachineKey(key) }
+
+// herdr argv prefix that targets a row: local session or saved machine
+function baseCmd(key) {
+  return isMachineKey(key) ? ["herdr", "--machine", key.slice(1)] : herdrCmd(key)
+}
+
+// argv that attaches a terminal UI to a row
+function attachCmd(row) {
+  if (!row.remote) return herdrCmd(row.name)
+  return ["herdr", "--remote", row.target].concat(row.rsession ? ["--session", row.rsession] : [])
+}
+
+// herdr machine list --json -> enabled, valid profiles only
+function parseMachines(text) {
+  var list
+  try { list = JSON.parse(text) } catch (e) { return [] }
+  if (list && !Array.isArray(list)) list = list.machines || (list.result && list.result.machines) || []
+  if (!Array.isArray(list)) return []
+  var out = []
+  list.forEach(function(p) {
+    if (!p || p.enabled === false) return
+    var id = String(p.id || p.profile_id || "")
+    var target = String(p.ssh_target || p.target || p.ssh || p.host || "")
+    var session = String(p.remote_session || p.session || "")
+    if (!MACHINE_ID_RE.test(id) || !TARGET_RE.test(target) || (session !== "" && !validName(session))) return
+    out.push({ id: id, label: clip(p.label || id, 40), target: target, session: session })
+  })
+  return out.slice(0, 16)
+}
+
 function herdrCmd(name) {
   return name === "default" ? ["herdr"] : ["herdr", "--session", name]
 }
 
-// terminal argv that opens herdr session `name` in a window whose class is herdr.<name>
-function termCmd(term, name) {
-  var cls = "herdr." + name
-  var cmd = herdrCmd(name)
+// terminal argv that opens a row in a window whose class is herdr.<row name>
+function termCmd(term, row) {
+  var cls = "herdr." + row.name
+  var cmd = attachCmd(row)
   if (term === "alacritty") return ["alacritty", "--class", cls, "-e"].concat(cmd)
   if (term === "kitty") return ["kitty", "--class", cls].concat(cmd)
   if (term === "foot") return ["foot", "--app-id", cls].concat(cmd)
@@ -35,7 +73,7 @@ function parseWindows(text) {
     JSON.parse(text).forEach(function(c) {
       var cls = String(c["class"] || "")
       var name = cls.slice(6)
-      if (cls.indexOf("herdr.") === 0 && validName(name) && /^0x[0-9a-f]+$/.test(c.address)) out[name] = c.address
+      if (cls.indexOf("herdr.") === 0 && validKey(name) && /^0x[0-9a-f]+$/.test(c.address)) out[name] = c.address
     })
   } catch (e) {}
   return out
@@ -56,7 +94,7 @@ function parsePanes(text) {
   var out = Object.create(null)
   String(text).split("\n").forEach(function(line) {
     var i = line.indexOf("\t")
-    if (i < 1 || !validName(line.slice(0, i))) return
+    if (i < 1 || !validKey(line.slice(0, i))) return
     try {
       var panes = JSON.parse(line.slice(i + 1)).result.panes.filter(function(p) { return !isSidebar(p) })
       out[line.slice(0, i)] = {
@@ -78,9 +116,9 @@ function parsePanes(text) {
 var PANE_RE = /^[A-Za-z0-9:_-]{1,64}$/
 function validPane(id) { return typeof id === "string" && PANE_RE.test(id) }
 
-// argv for `herdr agent <sub> <pane> ...` inside session `name`
-function agentCmd(name, sub, pane, rest) {
-  return herdrCmd(name).concat(["agent", sub, pane]).concat(rest || [])
+// argv for `herdr agent <sub> <pane> ...` in a row (local session or "@machine")
+function agentCmd(key, sub, pane, rest) {
+  return baseCmd(key).concat(["agent", sub, pane]).concat(rest || [])
 }
 
 // Approval prompt from an agent's visible screen, e.g. Claude Code / Codex:
@@ -124,11 +162,23 @@ function parsePrompt(text) {
   return { question: question, options: options.slice(0, 9), context: context }
 }
 
+// machine rows; a machine counts as running (online) once its pane list answered
+function mergeMachines(machines, wins, panes, checked) {
+  return machines.map(function(mc, i) {
+    var key = "@" + mc.id
+    var has = function(o) { return !!o && Object.prototype.hasOwnProperty.call(o, key) }
+    var p = has(panes) ? panes[key] : null
+    return { name: key, label: mc.label, remote: true, target: mc.target, rsession: mc.session,
+             firstRemote: i === 0, running: !!p, checked: !!checked,
+             win: has(wins) ? wins[key] : "", panes: p ? p.count : 0, agents: p ? p.agents : [] }
+  })
+}
+
 function merge(sessions, wins, panes) {
   return sessions.map(function(s) {
     var has = function(o) { return !!o && Object.prototype.hasOwnProperty.call(o, s.name) }
     var p = has(panes) ? panes[s.name] : null
-    return { name: s.name, running: s.running, win: has(wins) ? wins[s.name] : "",
+    return { name: s.name, label: s.name, remote: false, running: s.running, win: has(wins) ? wins[s.name] : "",
              panes: p ? p.count : 0, agents: p ? p.agents : [] }
   })
 }

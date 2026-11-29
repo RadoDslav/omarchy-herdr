@@ -14,7 +14,10 @@ Panel {
   property var sessions: []   // [{name, running, win}]
   property var rawSessions: []
   property var wins: ({})
-  property var panes: ({})    // session name -> pane count
+  property var panes: ({})    // session name -> {count, agents}
+  property var machines: []   // saved SSH machines (herdr machine add)
+  property var mpanes: ({})   // "@<machine id>" -> {count, agents}; present = online
+  property bool mchecked: false
   property string armed: ""   // session whose Stop awaits confirm
   property string selected: "" // session whose agent list is expanded
   // blocked agent whose prompt is shown: {session, pane, agent}
@@ -28,10 +31,27 @@ Panel {
 
   function refresh() {
     if (!listProc.running) listProc.running = true
+    if (!machListProc.running) machListProc.running = true
     if (!winProc.running) winProc.running = true
   }
 
-  function rebuild() { sessions = Model.merge(rawSessions, wins, panes) }
+  function rebuild() {
+    sessions = Model.merge(rawSessions, wins, panes).concat(Model.mergeMachines(machines, wins, mpanes, mchecked))
+  }
+
+  property real lastMachPoll: 0
+
+  function refreshMachines() {
+    if (machines.length === 0) { mpanes = ({}); return }
+    // SSH round trips: poll machines at most every 5 s
+    if (machProc.running || Date.now() - lastMachPoll < 5000) return
+    lastMachPoll = Date.now()
+    // ids go in as argv; timeout so an unreachable host can't hang the poll
+    machProc.command = ["bash", "-c",
+      'for m; do printf "@%s\\t%s\\n" "$m" "$(timeout 8 herdr --machine "$m" pane list 2>/dev/null)"; done',
+      "_"].concat(machines.map(function(mc) { return mc.id }))
+    machProc.running = true
+  }
 
   function refreshPanes() {
     var names = rawSessions.filter(function(s) { return s.running }).map(function(s) { return s.name })
@@ -48,10 +68,11 @@ Panel {
   function focusWin(a) { hypr('hl.dsp.focus({ window = "address:' + a + '" })'); root.close() }
   function closeWin(a) { hypr('hl.dsp.window.close({ window = "address:' + a + '" })') }
 
-  function openTerm(n) {
-    if (!Model.validName(n)) return
+  // row: a session row, or {name} for a new local session
+  function openTerm(row) {
+    if (row.remote ? !Model.isMachineKey(row.name) : !Model.validName(row.name)) return
     // own process + class herdr.<name> so the window can be found to focus/close later
-    Quickshell.execDetached(Model.termCmd(root.setting("terminal", "ghostty"), n))
+    Quickshell.execDetached(Model.termCmd(root.setting("terminal", "ghostty"), row))
     root.close()
   }
 
@@ -96,7 +117,7 @@ Panel {
   }
 
   // panes are only shown in the panel, so only poll them while it is open
-  onOpenedChanged: if (opened) refresh()
+  onOpenedChanged: if (opened) { lastMachPoll = 0; refresh() }
 
   Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
   Timer { id: disarm; interval: 3000; onTriggered: root.armed = "" }
@@ -105,6 +126,17 @@ Panel {
     id: listProc
     command: ["herdr", "session", "list", "--json"]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.rawSessions = Model.parseSessions(text); root.rebuild(); if (root.opened) root.refreshPanes() } }
+  }
+
+  Process {
+    id: machListProc
+    command: ["herdr", "machine", "list", "--json"]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.machines = Model.parseMachines(text); root.rebuild(); if (root.opened) root.refreshMachines() } }
+  }
+
+  Process {
+    id: machProc
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.mpanes = Model.parsePanes(text); root.mchecked = true; root.rebuild(); root.checkPrompt() } }
   }
 
   Process {
@@ -199,7 +231,7 @@ Panel {
             var n = text
             visible = false
             text = ""
-            root.openTerm(n)
+            root.openTerm({ name: n, remote: false })
           }
           Keys.onEscapePressed: { visible = false; text = "" }
         }
@@ -222,6 +254,14 @@ Panel {
             required property var modelData
             width: column.width
             spacing: Style.space(4)
+
+          PanelSectionHeader {
+            visible: !!modelData.firstRemote
+            topPadding: Style.space(6)
+            text: "SSH machines"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
 
           Item {
             width: parent.width
@@ -260,7 +300,7 @@ Panel {
               Text {
                 width: parent.width
                 textFormat: Text.PlainText
-                text: modelData.name + (modelData.win ? "  ▣" : "")
+                text: modelData.label + (modelData.win ? "  ▣" : "")
                 color: root.bar.foreground
                 font.family: root.bar.fontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -273,7 +313,9 @@ Panel {
                 Text {
                   anchors.verticalCenter: parent.verticalCenter
                   textFormat: Text.PlainText
-                  text: modelData.running ? "running" : "stopped"
+                  text: modelData.remote
+                    ? (modelData.running ? "ssh · online" : (modelData.checked ? "ssh · offline" : "ssh · checking"))
+                    : (modelData.running ? "running" : "stopped")
                   color: root.bar.foreground
                   opacity: 0.5
                   font.family: root.bar.fontFamily
@@ -321,10 +363,10 @@ Panel {
 
               Act { visible: !!modelData.win; iconText: "\uf06e"; tooltipText: "Focus window"; onClicked: root.focusWin(modelData.win) }
               Act { visible: !!modelData.win; iconText: "\uf00d"; tooltipText: "Close window"; onClicked: root.closeWin(modelData.win) }
-              Act { visible: !modelData.win; iconText: "\uf120"; tooltipText: "Open in terminal"; onClicked: root.openTerm(modelData.name) }
-              Act { visible: !modelData.running; iconText: "\uf04b"; tooltipText: "Start"; onClicked: root.start(modelData.name) }
+              Act { visible: !modelData.win; iconText: "\uf120"; tooltipText: "Open in terminal"; onClicked: root.openTerm(modelData) }
+              Act { visible: !modelData.running && !modelData.remote; iconText: "\uf04b"; tooltipText: "Start"; onClicked: root.start(modelData.name) }
               Act {
-                visible: modelData.running
+                visible: modelData.running && !modelData.remote
                 iconText: root.armed === modelData.name ? "\uf00c" : "\uf04d"
                 tooltipText: root.armed === modelData.name ? "Click again to stop" : "Stop session"
                 active: root.armed === modelData.name

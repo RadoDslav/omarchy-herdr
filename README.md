@@ -26,6 +26,23 @@ Works with prompts shaped like Claude Code's and Codex's (`❯ 1. Yes`); for any
 screen lines plus Enter/Esc.
 The bar icon shows how many sessions are running. The list refreshes every 2 seconds.
 
+## SSH machines
+
+herdr sessions on other computers show up under **SSH machines**, using herdr's own saved machines.
+Add one once, in a terminal (herdr asks before installing or starting anything on the remote):
+
+```bash
+herdr machine add me@build-server            # or a host from ~/.ssh/config
+herdr machine add pi@10.0.0.5 --remote-session agents --label pi
+```
+
+Each machine row shows online/offline, its pane squares and agents, and blocked prompts can be answered
+like local ones (all through `herdr --machine <id> …`). The `>_` button opens a terminal running
+`herdr --remote <target>`. Starting and stopping remote sessions isn't offered: herdr doesn't forward session
+management over SSH. Machines are polled at most every 5 seconds while the panel is open, with an 8-second
+timeout per machine. Authentication stays with OpenSSH; if a machine shows offline, run
+`herdr machine status` or `herdr machine reconnect <id>` in a terminal.
+
 ## Requirements
 
 - Omarchy with the Quickshell-based shell (`omarchy plugin` command available)
@@ -65,6 +82,7 @@ o.bind("SUPER + SHIFT + H", "Herdr sessions", { panel = "radodslav.herdr" })
 - Every command runs as an argument list, never through a shell string; session names are only ever passed as arguments.
 - Session names must match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`; anything else from herdr is ignored, and a name can't start with `-`, so it can't be read as a flag.
 - Window addresses must look like `0x<hex>` before they reach `hyprctl dispatch`.
+- SSH machine profiles are only used if the id, SSH target and session look safe: a target can't start with `-` (so it can't become an ssh option) and can't contain spaces or shell characters. Disabled profiles are skipped.
 - All displayed text is plain text, never rich text.
 - Stop needs two clicks; it kills every agent in the session. Close only closes the window.
 - Answering a blocked agent sends only fixed keys (`1`–`9`, `enter`, `esc`) with `herdr agent send-keys`; nothing read from the screen is ever sent back. A number is sent alone, never followed by an automatic Enter, so one click can't also approve a following prompt.

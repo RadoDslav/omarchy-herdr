@@ -5,10 +5,10 @@ eval(fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8").replace(".p
 assert.deepStrictEqual(herdrCmd("default"), ["herdr"])
 assert.deepStrictEqual(herdrCmd("work"), ["herdr", "--session", "work"])
 
-assert.deepStrictEqual(termCmd("ghostty", "work"), ["ghostty", "--class=herdr.work", "--gtk-single-instance=false", "-e", "herdr", "--session", "work"])
-assert.deepStrictEqual(termCmd("foot", "default"), ["foot", "--app-id", "herdr.default", "herdr"])
-assert.deepStrictEqual(termCmd("alacritty", "a")[0], "alacritty")
-assert.deepStrictEqual(termCmd("nonsense", "a")[0], "ghostty")
+assert.deepStrictEqual(termCmd("ghostty", { name: "work" }), ["ghostty", "--class=herdr.work", "--gtk-single-instance=false", "-e", "herdr", "--session", "work"])
+assert.deepStrictEqual(termCmd("foot", { name: "default" }), ["foot", "--app-id", "herdr.default", "herdr"])
+assert.deepStrictEqual(termCmd("alacritty", { name: "a" })[0], "alacritty")
+assert.deepStrictEqual(termCmd("nonsense", { name: "a" })[0], "ghostty")
 
 const s = parseSessions('{"sessions":[{"name":"work","running":true},{"name":"a;b","running":false}]}')
 assert.deepStrictEqual(s, [{ name: "work", running: true }], "odd names are dropped")
@@ -30,14 +30,14 @@ assert.strictEqual(p.work.agents[1].status, "unknown", "unknown states are norma
 assert.strictEqual(p.work.agents[1].title.length, 120, "titles are clipped")
 assert.strictEqual(p.bad, undefined)
 
-assert.deepStrictEqual(merge(s, w, p), [{ name: "work", running: true, win: "0x5599", panes: 3, agents: p.work.agents }])
+assert.deepStrictEqual(merge(s, w, p), [{ name: "work", label: "work", remote: false, running: true, win: "0x5599", panes: 3, agents: p.work.agents }])
 // names that could be read as flags, or that hit Object.prototype
 assert.deepStrictEqual(parseSessions('{"sessions":[{"name":"-e"},{"name":"--help"},{"name":""},{"name":5}]}'), [])
 assert.ok(validName("a-b_1") && !validName("-x") && !validName("a".repeat(65)))
 assert.deepStrictEqual(parseWindows('[{"class":"herdr.-x","address":"0x1"}]')["-x"], undefined)
 assert.deepStrictEqual(merge([{ name: "constructor", running: true }], parseWindows("[]"), parsePanes("")),
-  [{ name: "constructor", running: true, win: "", panes: 0, agents: [] }])
-assert.deepStrictEqual(merge([{ name: "toString", running: true }], {}, {}), [{ name: "toString", running: true, win: "", panes: 0, agents: [] }])
+  [{ name: "constructor", label: "constructor", remote: false, running: true, win: "", panes: 0, agents: [] }])
+assert.deepStrictEqual(merge([{ name: "toString", running: true }], {}, {}), [{ name: "toString", label: "toString", remote: false, running: true, win: "", panes: 0, agents: [] }])
 assert.deepStrictEqual(Object.keys(parsePanes("-x\t{}\n")), [])
 // agent commands and pane ids
 assert.deepStrictEqual(agentCmd("work", "send-keys", "w1:p2", ["1"]), ["herdr", "--session", "work", "agent", "send-keys", "w1:p2", "1"])
@@ -69,4 +69,30 @@ const none = parsePrompt("just output\nno choices here")
 assert.deepStrictEqual(none.options, [])
 assert.ok(none.context.includes("no choices"))
 assert.strictEqual(parsePrompt("❯ 1. " + "x".repeat(500)).options[0].label.length, 100, "labels clipped")
+// SSH machines
+const ms = parseMachines(JSON.stringify([
+  { id: "m1", label: "Build box", ssh_target: "me@build", remote_session: "agents", enabled: true },
+  { id: "m2", label: "pi", ssh_target: "ssh://pi@10.0.0.5:2222" },
+  { id: "m3", label: "off", ssh_target: "x", enabled: false },
+  { id: "m4", label: "evil", ssh_target: "-oProxyCommand=touch /tmp/pwn" },
+  { id: "-m5", label: "evil id", ssh_target: "ok" },
+  { id: "m6", label: "evil session", ssh_target: "ok", remote_session: "--help" },
+  { id: "m7", label: "spaces", ssh_target: "host; rm -rf ~" },
+]))
+assert.deepStrictEqual(ms.map(m => m.id), ["m1", "m2"], "disabled and unsafe profiles dropped")
+assert.deepStrictEqual(parseMachines('{"machines":[{"id":"a","ssh_target":"h"}]}').map(m => m.id), ["a"])
+assert.deepStrictEqual(parseMachines("garbage"), [])
+assert.deepStrictEqual(parseMachines("[]"), [])
+
+assert.ok(isMachineKey("@m1") && !isMachineKey("m1") && !isMachineKey("@-x"))
+assert.deepStrictEqual(baseCmd("@m1"), ["herdr", "--machine", "m1"])
+assert.deepStrictEqual(agentCmd("@m1", "send-keys", "w1:p1", ["esc"]), ["herdr", "--machine", "m1", "agent", "send-keys", "w1:p1", "esc"])
+
+const mrows = mergeMachines(ms, parseWindows('[{"class":"herdr.@m1","address":"0xbeef"}]'),
+  parsePanes('@m1\t{"result":{"panes":[{"pane_id":"w1:p1","agent":"claude","agent_status":"blocked"}]}}\n@m2\t\n'), true)
+assert.deepStrictEqual(mrows.map(r => [r.name, r.running, r.win, r.panes, r.firstRemote]),
+  [["@m1", true, "0xbeef", 1, true], ["@m2", false, "", 0, false]], "online = pane list answered")
+assert.deepStrictEqual(attachCmd(mrows[0]), ["herdr", "--remote", "me@build", "--session", "agents"])
+assert.deepStrictEqual(attachCmd(mrows[1]), ["herdr", "--remote", "ssh://pi@10.0.0.5:2222"])
+assert.deepStrictEqual(termCmd("ghostty", mrows[0]).slice(0, 2), ["ghostty", "--class=herdr.@m1"])
 console.log("ok")
