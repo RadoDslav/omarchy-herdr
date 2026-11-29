@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "radodslav.herdr",
+  "name": "Herdr sessions",
+  "version": "1.0.0",
+  "author": "RadoDslav",
+  "license": "MIT",
+  "description": "herdr session dashboard in the Omarchy bar: list sessions, open/focus/close their terminal windows, start, stop and create sessions, see open panes.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "Herdr",
+    "description": "herdr session dashboard",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": { "terminal": "ghostty" },
+    "schema": [
+      {
+        "key": "terminal",
+        "type": "enum",
+        "label": "Terminal",
+        "options": ["ghostty", "alacritty", "kitty", "foot"],
+        "defaultValue": "ghostty",
+        "description": "Terminal used to open sessions."
+      }
+    ]
+  }
+}
