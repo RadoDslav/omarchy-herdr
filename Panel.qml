@@ -17,6 +17,9 @@ Panel {
   property var panes: ({})    // session name -> pane count
   property string armed: ""   // session whose Stop awaits confirm
   property string selected: "" // session whose agent list is expanded
+  // blocked agent whose prompt is shown: {session, pane, agent}
+  property var promptSel: null
+  property var prompt: ({ question: "", options: [], context: "" })
 
   readonly property int runningCount: sessions.filter(function(s) { return s.running }).length
 
@@ -54,6 +57,36 @@ Panel {
 
   function start(n) { Quickshell.execDetached(Model.herdrCmd(n).concat(["server"])) }
 
+  function selectPrompt(session, agent) {
+    if (promptSel && promptSel.session === session && promptSel.pane === agent.pane) { promptSel = null; return }
+    if (!Model.validPane(agent.pane)) return
+    promptSel = { session: session, pane: agent.pane, agent: agent.agent }
+    prompt = { question: "", options: [], context: "" }
+    readPrompt()
+  }
+
+  function readPrompt() {
+    if (!promptSel || promptProc.running) return
+    promptProc.command = Model.agentCmd(promptSel.session, "read", promptSel.pane, ["--source", "visible", "--lines", "40"])
+    promptProc.running = true
+  }
+
+  // keys are fixed tokens only ("1".."9", "enter", "esc"); never text from the screen
+  function sendKey(key) {
+    if (!promptSel || !/^([1-9]|enter|esc)$/.test(key)) return
+    Quickshell.execDetached(Model.agentCmd(promptSel.session, "send-keys", promptSel.pane, [key]))
+    promptReread.restart()
+  }
+
+  // drop the prompt view once the agent is no longer blocked
+  function checkPrompt() {
+    if (!promptSel) return
+    var s = sessions.filter(function(x) { return x.name === promptSel.session })[0]
+    var a = s ? s.agents.filter(function(x) { return x.pane === promptSel.pane })[0] : null
+    if (!a || a.status !== "blocked") promptSel = null
+    else readPrompt()
+  }
+
   function stop(s) {
     // two-click confirm: stopping kills every agent in the session
     if (armed !== s.name) { armed = s.name; disarm.restart(); return }
@@ -76,8 +109,15 @@ Panel {
 
   Process {
     id: paneProc
-    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.panes = Model.parsePanes(text); root.rebuild() } }
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: { root.panes = Model.parsePanes(text); root.rebuild(); root.checkPrompt() } }
   }
+
+  Process {
+    id: promptProc
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.prompt = Model.parsePrompt(text) }
+  }
+
+  Timer { id: promptReread; interval: 700; onTriggered: root.readPrompt() }
 
   Process {
     id: winProc
@@ -178,6 +218,7 @@ Panel {
           model: root.sessions
 
           Column {
+            id: sess
             required property var modelData
             width: column.width
             spacing: Style.space(4)
@@ -327,6 +368,14 @@ Panel {
                   width: agentCol.width
                   implicitHeight: agentName.implicitHeight
 
+                  // a blocked agent opens its prompt below
+                  MouseArea {
+                    anchors.fill: parent
+                    enabled: modelData.status === "blocked"
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: root.selectPrompt(sess.modelData.name, modelData)
+                  }
+
                   Text {
                     id: agentName
                     anchors.left: parent.left
@@ -369,6 +418,70 @@ Panel {
               }
             }
           }
+
+          // options the selected blocked agent is asking for
+          Rectangle {
+            visible: !!root.promptSel && root.promptSel.session === sess.modelData.name && sess.modelData.running
+            width: parent.width
+            implicitHeight: promptCol.implicitHeight + Style.space(16)
+            radius: Style.space(4)
+            color: "transparent"
+            border.width: 1
+            border.color: Commons.Color.urgent
+
+            Column {
+              id: promptCol
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.space(10)
+              anchors.rightMargin: Style.space(10)
+              spacing: Style.space(6)
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: (root.promptSel ? root.promptSel.agent : "") + " is asking"
+                color: Commons.Color.urgent
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: root.prompt.options.length > 0 ? root.prompt.question : root.prompt.context
+                visible: text !== ""
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+                color: root.bar.foreground
+                opacity: 0.8
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+
+              Repeater {
+                model: root.prompt.options
+                Act {
+                  required property var modelData
+                  width: promptCol.width
+                  leftAlign: true
+                  bordered: true
+                  text: modelData.key + ". " + modelData.label
+                  tooltipText: "Send " + modelData.key
+                  onClicked: root.sendKey(modelData.key)
+                }
+              }
+
+              Row {
+                spacing: Style.space(4)
+                Act { bordered: true; text: "Enter"; tooltipText: "Confirm the highlighted option"; onClicked: root.sendKey("enter") }
+                Act { bordered: true; text: "Esc"; tooltipText: "Cancel / deny"; onClicked: root.sendKey("esc") }
+              }
+            }
+          }
           }
         }
       }
@@ -379,6 +492,7 @@ Panel {
     foreground: root.bar.foreground
     fontFamily: root.bar.fontFamily
     iconSize: Style.font.bodySmall
+    fontSize: Style.font.caption
     horizontalPadding: Style.space(6)
     verticalPadding: Style.space(4)
   }

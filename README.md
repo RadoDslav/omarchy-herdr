@@ -18,6 +18,12 @@ Click the bar icon to see every herdr session and control it:
 Running sessions show four small squares, one filled per open pane (`+N` past four).
 Click a running session's name to expand its agents: agent name, terminal title and state
 (`working` accent, `blocked` urgent, `done` green; `idle` and `unknown` are dimmed).
+
+Click a **blocked** agent to answer it from the panel: a box opens below with what the agent is asking
+(read from its screen) and its numbered options as buttons. A button sends that number key to the agent;
+**Enter** confirms the highlighted option, **Esc** cancels. The box closes when the agent is no longer blocked.
+Works with prompts shaped like Claude Code's and Codex's (`❯ 1. Yes`); for anything else it shows the last
+screen lines plus Enter/Esc.
 The bar icon shows how many sessions are running. The list refreshes every 2 seconds.
 
 ## Requirements
@@ -51,6 +57,7 @@ o.bind("SUPER + SHIFT + H", "Herdr sessions", { panel = "radodslav.herdr" })
 
 - Sessions: `herdr session list --json`
 - Panes and agents: `herdr --session <name> pane list` for running sessions, only while the panel is open (the herdr sidebar explorer is not counted)
+- Blocked prompts: `herdr agent read <pane> --source visible` while that prompt box is open
 - Windows: terminals opened from the panel get the window class `herdr.<name>`, so the panel can find them again with `hyprctl clients`. Terminals you open yourself are not tracked.
 
 ## Security
@@ -60,7 +67,8 @@ o.bind("SUPER + SHIFT + H", "Herdr sessions", { panel = "radodslav.herdr" })
 - Window addresses must look like `0x<hex>` before they reach `hyprctl dispatch`.
 - All displayed text is plain text, never rich text.
 - Stop needs two clicks; it kills every agent in the session. Close only closes the window.
-- No network access, no files written. It runs `herdr session list`, `herdr pane list` (only while the panel is open), and `hyprctl clients` every 2 seconds.
+- Answering a blocked agent sends only fixed keys (`1`–`9`, `enter`, `esc`) with `herdr agent send-keys`; nothing read from the screen is ever sent back. A number is sent alone, never followed by an automatic Enter, so one click can't also approve a following prompt.
+- No network access, no files written. It runs `herdr session list`, `herdr pane list` (only while the panel is open), and `hyprctl clients` every 2 seconds, plus `herdr agent read` for an open prompt box.
 
 ## Development
 
