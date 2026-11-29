@@ -356,12 +356,14 @@ Panel {
                     anchors.right: parent.right
                     textFormat: Text.PlainText
                     text: modelData.status
+                    // theme has no green, so done uses a fixed one
                     color: modelData.status === "working" ? Commons.Color.accent
-                         : modelData.status === "blocked" ? Commons.Color.urgent : root.bar.foreground
-                    opacity: modelData.status === "working" || modelData.status === "blocked" ? 1 : 0.5
+                         : modelData.status === "blocked" ? Commons.Color.urgent
+                         : modelData.status === "done" ? "#73c991" : root.bar.foreground
+                    opacity: ["working", "blocked", "done"].indexOf(modelData.status) >= 0 ? 1 : 0.5
                     font.family: root.bar.fontFamily
                     font.pixelSize: Style.font.caption
-                    font.bold: modelData.status === "working" || modelData.status === "blocked"
+                    font.bold: ["working", "blocked", "done"].indexOf(modelData.status) >= 0
                   }
                 }
               }

@@ -17,7 +17,7 @@ Click the bar icon to see every herdr session and control it:
 
 Running sessions show four small squares, one filled per open pane (`+N` past four).
 Click a running session's name to expand its agents: agent name, terminal title and state
-(`working` and `blocked` are highlighted; `idle`, `done`, `unknown` are dimmed).
+(`working` accent, `blocked` urgent, `done` green; `idle` and `unknown` are dimmed).
 The bar icon shows how many sessions are running. The list refreshes every 2 seconds.
 
 ## Requirements
